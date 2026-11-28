@@ -1,12 +1,14 @@
 final: prev: {
-  # mutter = prev.mutter.overrideAttrs (old: {
-  #   # https://nixos.wiki/wiki/GNOME#Dynamic_triple_buffering
-  #   src = prev.pkgs.fetchFromGitLab {
-  #     domain = "gitlab.gnome.org";
-  #     owner = "vanvugt";
-  #     repo = "mutter";
-  #     rev = "triple-buffering-v4-47";
-  #     hash = "sha256-JaqJvbuIAFDKJ3y/8j/7hZ+/Eqru+Mm1d3EvjfmCcug=";
-  #   };
-  # });
+  gnomeExtensions = prev.gnomeExtensions // {
+    # https://github.com/NixOS/nixpkgs/issues/587794
+    paperwm = prev.gnomeExtensions.paperwm.overrideAttrs (old: rec {
+      version = "51.0.0";
+      src = final.fetchFromGitHub {
+        owner = "paperwm";
+        repo = "PaperWM";
+        tag = "v${version}";
+        hash = "sha256-m01roFOC/iGHWlKer6X/Qn+MWDl6NJ1YG0KPz3IiqH4=";
+      };
+    });
+  };
 }
