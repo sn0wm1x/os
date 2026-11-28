@@ -1,4 +1,17 @@
-{ pkgs, ... }:
+{ pkgs, lib, ... }:
+let
+  home = "/persist/home/kwa";
+  # Shared with the host. The image only runs as root, so whatever it wrote is
+  # handed back to kwa periodically and when the container stops.
+  shared = {
+    "${home}/Documents/Training" = "/workspace/host";
+    "${home}/.cache/huggingface" = "/workspace/.cache/huggingface";
+  };
+  chownShared = ''
+    ${lib.getExe pkgs.findutils} ${lib.escapeShellArgs (lib.attrNames shared)} \
+      -xdev -uid 0 -exec ${lib.getExe' pkgs.coreutils "chown"} -h kwa:users {} +
+  '';
+in
 {
   services.ollama = {
     enable = true;
@@ -13,6 +26,54 @@
       OLLAMA_KV_CACHE_TYPE = "q8_0";
     };
   };
+
+  # https://unsloth.ai/docs/get-started/install/docker
+  virtualisation.oci-containers.containers.unsloth = {
+    # unsloth/unsloth:nightly-2026.11.26
+    # Update: pick a new digest from https://hub.docker.com/r/unsloth/unsloth/tags
+    image = "unsloth/unsloth@sha256:a3dac0478ff31c1f5d6a3c124f97b2724e0de982678fffe3757428009cf06eb0";
+    ports = [
+      "127.0.0.1:8000:8000" # Unsloth Studio
+      "127.0.0.1:8888:8888" # JupyterLab (root shell in the container)
+    ];
+    volumes = lib.mapAttrsToList (host: container: "${host}:${container}") shared ++ [
+      "triton-cache:/workspace/.cache/triton"
+      "unsloth-studio:/opt/unsloth-studio"
+      "unsloth-notebooks:/workspace/unsloth-notebooks"
+    ];
+    devices = [ "nvidia.com/gpu=all" ];
+    extraOptions = [
+      "--ipc=host"
+      "--ulimit=memlock=-1:-1"
+      "--ulimit=stack=67108864"
+    ];
+  };
+
+  systemd.services.docker-unsloth = {
+    postStop = lib.mkAfter chownShared;
+    unitConfig.RequiresMountsFor = lib.attrNames shared;
+  };
+
+  systemd.services.unsloth-chown = {
+    description = "Hand files written by the Unsloth container back to kwa";
+    unitConfig.RequiresMountsFor = lib.attrNames shared;
+    serviceConfig = {
+      Type = "oneshot";
+      Nice = 19;
+      IOSchedulingClass = "idle";
+    };
+    script = chownShared;
+  };
+
+  systemd.timers.unsloth-chown = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "5min";
+      OnUnitActiveSec = "5min";
+    };
+  };
+
+  systemd.tmpfiles.rules = map (dir: "d ${dir} 0755 kwa users -") (lib.attrNames shared);
 
   # services.llama-cpp = {
   #   enable = true;
