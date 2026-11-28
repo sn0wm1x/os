@@ -9,13 +9,17 @@
   nixpkgs.config.allowUnfree = true;
   # TODO: remove this
   nixpkgs.config.permittedInsecurePackages = [ "pnpm-10.29.2" ];
-  nixpkgs.overlays = builtins.attrValues outputs.overlays ++ [
-    # https://github.com/nix-community/nix-vscode-extensions#overlay
-    inputs.nix-vscode-extensions.overlays.default
+  nixpkgs.overlays = [
     # Use llm-agents' pinned nixpkgs so its binary cache can be reused.
+    # Must come before outputs.overlays, which bump packages in it.
     (final: _: {
       llm-agents = inputs.llm-agents.packages.${final.stdenv.hostPlatform.system};
     })
+  ]
+  ++ builtins.attrValues outputs.overlays
+  ++ [
+    # https://github.com/nix-community/nix-vscode-extensions#overlay
+    inputs.nix-vscode-extensions.overlays.default
   ];
 
   programs.nh = {
