@@ -1,4 +1,9 @@
-{ pkgs, lib, ... }:
+{
+  pkgs,
+  lib,
+  outputs,
+  ...
+}:
 let
   home = "/persist/home/kwa";
   # Shared with the host. The image only runs as root, so whatever it wrote is
@@ -11,6 +16,28 @@ let
     ${lib.getExe pkgs.findutils} ${lib.escapeShellArgs (lib.attrNames shared)} \
       -xdev -uid 0 -exec ${lib.getExe' pkgs.coreutils "chown"} -h kwa:users {} +
   '';
+
+  hfHub = "${home}/.cache/huggingface/hub";
+  # Download by hand into the shared cache (as kwa, `hf download <repo> <files>`);
+  # ComfyUI follows whatever snapshot each repo's main points at on start.
+  comfyModels = {
+    # hf download Comfy-Org/Krea-2 diffusion_models/krea2_turbo_int8_convrot.safetensors \
+    #   text_encoders/qwen3vl_4b_int8_convrot.safetensors vae/qwen_image_vae.safetensors
+    "Comfy-Org/Krea-2" = {
+      diffusion_models = "diffusion_models";
+      text_encoders = "text_encoders";
+      vae = "vae";
+    };
+    # hf download lvladikov/Krea2-Turbo-Distill-4step-LoRA \
+    #   krea2_turbo_4step_rank_64_lora_comfyui.safetensors krea2_turbo_4step_lora_t2i.json
+    "lvladikov/Krea2-Turbo-Distill-4step-LoRA".loras = ".";
+  };
+  hfSnapshot =
+    repo:
+    let
+      dir = "${hfHub}/models--${lib.replaceStrings [ "/" ] [ "--" ] repo}";
+    in
+    "${dir}/snapshots/$(cat ${dir}/refs/main)";
 in
 {
   services.ollama = {
@@ -53,6 +80,67 @@ in
     postStop = lib.mkAfter chownShared;
     unitConfig.RequiresMountsFor = lib.attrNames shared;
   };
+
+  # https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA
+  # Krea 2 Turbo, INT8 ConvRot DiT and text encoder + 4-step LoRA, at
+  # http://127.0.0.1:8188. Open the "krea2-turbo-int8-4step" workflow.
+  services.comfyui = {
+    enable = true;
+    extraArgs = [ "--extra-model-paths-config=/var/lib/comfyui/extra_model_paths.yaml" ];
+  };
+
+  # `comfy run --workflow <api.json>` talks to the server above.
+  environment.systemPackages = [ outputs.packages.${pkgs.stdenv.hostPlatform.system}.comfy-cli ];
+
+  systemd.services.comfyui = {
+    unitConfig.RequiresMountsFor = [ hfHub ];
+    # Snapshot symlinks point into ../../blobs, so expose the whole hub.
+    serviceConfig.BindReadOnlyPaths = [ hfHub ];
+    preStart = lib.mkAfter (
+      ''
+        yaml=/var/lib/comfyui/extra_model_paths.yaml
+        : > "$yaml"
+      ''
+      + lib.concatStrings (
+        lib.imap0 (i: repo: ''
+          if [[ -f ${hfHub}/models--${lib.replaceStrings [ "/" ] [ "--" ] repo}/refs/main ]]; then
+            {
+              echo ${lib.escapeShellArg "hf${toString i}:"}
+              echo "  base_path: ${hfSnapshot repo}"
+              ${lib.concatStrings (
+                lib.mapAttrsToList (k: v: ''
+                  echo ${lib.escapeShellArg "  ${k}: ${v}"}
+                '') comfyModels.${repo}
+              )}
+            } >> "$yaml"
+          fi
+        '') (lib.attrNames comfyModels)
+      )
+      + ''
+
+        # The upstream workflow, pointed at the INT8 builds.
+        lora=${hfHub}/models--lvladikov--Krea2-Turbo-Distill-4step-LoRA
+        if [[ -f $lora/refs/main ]]; then
+          workflow=$lora/snapshots/$(cat "$lora/refs/main")/krea2_turbo_4step_lora_t2i.json
+          if [[ -f $workflow ]]; then
+            mkdir -p /var/lib/comfyui/user/default/workflows
+            sed -e 's/"krea2_turbo_bf16.safetensors"/"krea2_turbo_int8_convrot.safetensors"/' \
+              -e 's/"qwen3vl_4b_bf16.safetensors"/"qwen3vl_4b_int8_convrot.safetensors"/' \
+              "$workflow" > /var/lib/comfyui/user/default/workflows/krea2-turbo-int8-4step.json
+          fi
+        fi
+      ''
+    );
+  };
+
+  environment.persistence."/persist".directories = [
+    {
+      directory = "/var/lib/comfyui";
+      user = "comfyui";
+      group = "comfyui";
+      mode = "0700";
+    }
+  ];
 
   systemd.services.unsloth-chown = {
     description = "Hand files written by the Unsloth container back to kwa";
