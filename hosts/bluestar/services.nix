@@ -1,6 +1,7 @@
 {
   pkgs,
   lib,
+  inputs,
   outputs,
   ...
 }:
@@ -162,6 +163,78 @@ in
   };
 
   systemd.tmpfiles.rules = map (dir: "d ${dir} 0755 kwa users -") (lib.attrNames shared);
+
+  systemd.services.naiveproxy = {
+    description = "NaiveProxy";
+    after = [ "network-online.target" ];
+    wants = [ "network-online.target" ];
+    wantedBy = [ "network-online.target" ];
+    serviceConfig = {
+      LoadCredential = "config.json:/opt/naive.json";
+      ExecStart = "${lib.getExe inputs.sn0wm1x.packages.${pkgs.system}.naiveproxy} %d/config.json";
+      Restart = "on-failure";
+      RestartSec = "3s";
+      DynamicUser = true;
+    };
+  };
+
+  systemd.services.dae = {
+    after = [ "naiveproxy.service" ];
+    wants = [ "naiveproxy.service" ];
+  };
+
+  services.dae = {
+    enable = true;
+    config = ''
+      global {
+        wan_interface: auto
+        log_level: info
+        auto_config_kernel_parameter: true
+        dial_mode: domain
+        fallback_resolver: '223.5.5.5:53'
+      }
+
+      node {
+        naive: 'socks5://127.0.0.1:10888'
+      }
+
+      dns {
+        ipversion_prefer: 4
+        upstream {
+          alidns: 'tcp://223.5.5.5:53'
+          googledns: 'https://8.8.8.8:443/dns-query'
+        }
+        routing {
+          request {
+            qname(geosite:cn, geosite:private, suffix:010032.xyz) -> alidns
+            fallback: googledns
+          }
+        }
+      }
+
+      group {
+        proxy {
+          policy: fixed(0)
+        }
+      }
+
+      routing {
+        pname(naive, naiveproxy) -> must_direct
+        pname(NetworkManager) -> direct
+
+        dip(224.0.0.0/3, 'ff00::/8') -> direct
+        dip(geoip:private) -> direct
+        dport(123) -> direct
+
+        domain(geosite:cn) -> direct
+        dip(geoip:cn) -> direct
+
+        l4proto(udp) && dport(443) -> block
+
+        fallback: proxy
+      }
+    '';
+  };
 
   # services.llama-cpp = {
   #   enable = true;
