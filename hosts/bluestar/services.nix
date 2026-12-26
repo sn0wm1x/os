@@ -201,7 +201,7 @@ in
       dns {
         ipversion_prefer: 4
         upstream {
-          alidns: 'tcp://223.5.5.5:53'
+          alidns: 'https://223.5.5.5:443/dns-query'
           googledns: 'https://8.8.8.8:443/dns-query'
         }
         routing {
@@ -229,7 +229,7 @@ in
         domain(geosite:cn) -> direct
         dip(geoip:cn) -> direct
 
-        l4proto(udp) && dport(443) -> block
+        l4proto(udp) -> block
 
         fallback: proxy
       }
