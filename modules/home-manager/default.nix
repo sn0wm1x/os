@@ -8,4 +8,5 @@
   gaming = import ./gaming.nix;
   impermanence = import ./impermanence.nix;
   nushell = import ./nushell.nix;
+  unity = import ./unity.nix;
 }

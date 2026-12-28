@@ -170,6 +170,7 @@
   sn0wm1x.impermanence.enable = true;
   sn0wm1x.virtualisation.docker.enable = true;
   sn0wm1x.virtualisation.libvirt.enable = true;
+  sn0wm1x.unity.enable = true;
 
   # https://nixos.wiki/wiki/FAQ/When_do_I_update_stateVersion
   system.stateVersion = "23.11";

@@ -10,6 +10,7 @@ let
     impermanence = import ./impermanence.nix;
     powersave = import ./powersave.nix;
     virtualisation = import ./virtualisation.nix;
+    unity = import ./unity.nix;
   };
 in
 modules
