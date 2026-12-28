@@ -20,7 +20,7 @@
         # oxc.oxc-vscode # oxc
 
         # THREE.js / R3F / WebXR
-        trytriplex.triplex-vsce
+        # trytriplex.triplex-vsce
         # UnoCSS
         antfu.unocss
         # pnpm catalog
